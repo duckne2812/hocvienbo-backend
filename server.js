@@ -6,14 +6,15 @@ const path = require("path");
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// file JSON để lưu bài tập
+// ===== FILE LƯU DỮ LIỆU =====
 const DATA_FILE = path.join(__dirname, "assignments.json");
+const USERS_FILE = path.join(__dirname, "users.json");
 
-app.use(cors());
-app.use(express.json());
+// ===== MIDDLEWARE =====
+app.use(cors());            // cho phép gọi từ GitHub Pages / domain khác
+app.use(express.json());    // đọc JSON body
 
-// ====== HÀM ĐỌC / GHI FILE ======
-
+// ===== HÀM XỬ LÝ ASSIGNMENTS =====
 function loadAssignmentsFromFile() {
   try {
     if (fs.existsSync(DATA_FILE)) {
@@ -24,7 +25,7 @@ function loadAssignmentsFromFile() {
     console.error("Lỗi đọc assignments.json:", err);
   }
 
-  // nếu chưa có file thì dùng dữ liệu mặc định
+  // nếu chưa có file thì trả về dữ liệu mặc định
   return [
     {
       id: 1,
@@ -61,21 +62,41 @@ function saveAssignmentsToFile(assignments) {
   }
 }
 
-// ====== “DATABASE” DEMO ======
+// ===== HÀM XỬ LÝ USERS =====
+function loadUsersFromFile() {
+  try {
+    if (fs.existsSync(USERS_FILE)) {
+      const raw = fs.readFileSync(USERS_FILE, "utf8");
+      return JSON.parse(raw);
+    }
+  } catch (err) {
+    console.error("Lỗi đọc users.json:", err);
+  }
 
-const USERS = [
-  {
-    username: "duc",
-    password: "123456",
-    fullName: "Nguyễn Đức",
-    studentId: "B2025HVBO001",
-  },
-];
+  // nếu chưa có file thì tạo sẵn 1 user demo
+  return [
+    {
+      username: "duc",
+      password: "123456",
+      fullName: "Nguyễn Đức",
+      studentId: "B2025HVBO001",
+    },
+  ];
+}
 
+function saveUsersToFile(users) {
+  try {
+    fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), "utf8");
+  } catch (err) {
+    console.error("Lỗi ghi users.json:", err);
+  }
+}
+
+// ===== BIẾN TOÀN CỤC =====
+let USERS = loadUsersFromFile();
 let ASSIGNMENTS = loadAssignmentsFromFile();
 
-// ====== API LOGIN ======
-
+// ===== API LOGIN =====
 app.post("/api/login", (req, res) => {
   const { username, password } = req.body;
 
@@ -94,14 +115,42 @@ app.post("/api/login", (req, res) => {
   });
 });
 
-// ====== API LẤY DANH SÁCH BÀI TẬP ======
+// ===== API REGISTER =====
+app.post("/api/register", (req, res) => {
+  const { username, password, fullName } = req.body;
 
+  if (!username || !password || !fullName) {
+    return res.status(400).json({ message: "Thiếu thông tin" });
+  }
+
+  const existing = USERS.find((u) => u.username === username);
+  if (existing) {
+    return res.status(400).json({ message: "Tên đăng nhập đã tồn tại" });
+  }
+
+  const newUser = {
+    username,
+    password,
+    fullName,
+    studentId: "B" + Date.now(), // demo: mã SV tạo theo thời gian
+  };
+
+  USERS.push(newUser);
+  saveUsersToFile(USERS);
+
+  res.status(201).json({
+    username: newUser.username,
+    fullName: newUser.fullName,
+    studentId: newUser.studentId,
+  });
+});
+
+// ===== API LẤY DANH SÁCH BÀI TẬP =====
 app.get("/api/assignments", (req, res) => {
   res.json(ASSIGNMENTS);
 });
 
-// ====== API NỘP BÀI ======
-
+// ===== API NỘP BÀI =====
 app.post("/api/assignments/:id/submit", (req, res) => {
   const id = Number(req.params.id);
   const assignment = ASSIGNMENTS.find((a) => a.id === id);
@@ -110,7 +159,6 @@ app.post("/api/assignments/:id/submit", (req, res) => {
     return res.status(404).json({ message: "Không tìm thấy bài tập" });
   }
 
-  // cập nhật trạng thái
   assignment.status = "submitted";
   assignment.submitCount = (assignment.submitCount || 0) + 1;
 
@@ -119,8 +167,7 @@ app.post("/api/assignments/:id/submit", (req, res) => {
   res.json(assignment);
 });
 
-// ====== START SERVER ======
-
+// ===== START SERVER =====
 app.listen(PORT, () => {
   console.log(`Backend Học viện Bò chạy ở http://localhost:${PORT}`);
 });
